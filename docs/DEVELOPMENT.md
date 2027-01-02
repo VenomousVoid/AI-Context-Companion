@@ -74,7 +74,8 @@ pnpm run compile; if ($LASTEXITCODE -eq 0) { pnpm test }; if ($LASTEXITCODE -eq 
 ```
 
 - `pnpm run compile` — Runs `tsc --noEmit` (excludes `landing/` and `promo-video/`).
-- `pnpm test` — Runs the Vitest unit test suite (`happy-dom` environment).
+- `pnpm test` — Runs the Vitest unit test suite once (`happy-dom` environment).
+- `pnpm test:watch` — Runs Vitest in interactive watch mode for local development, automatically rerunning tests when files are modified. You can also run watch mode for a specific test file (e.g., `pnpm test:watch tests/tokens.test.ts`). Press `Ctrl+C` to exit watch mode.
 - `pnpm run build` — Outputs the production MV3 bundle to `.output/chrome-mv3`.
 - `pnpm run zip` — Packages `.output/ai-context-companion-<version>-chrome.zip`.
 
@@ -108,7 +109,11 @@ npm run dev
 
 - Opens at `http://localhost:3000`.
 - Builds cleanly with `npm run build` (`next build`) with **zero** environment variables set.
-- To test optional integrations (Web3Forms contact form, Supabase uninstall feedback, Razorpay support orders), copy [landing/.env.example](../landing/.env.example) to `landing/.env.local`. Never commit `.env.local`.
+- To test optional integrations, copy [landing/.env.example](../landing/.env.example) to `landing/.env.local`. Never commit `.env.local`.
+  - **Contact form (Web3Forms):** Delivers contact messages submitted on the landing website via Web3Forms (`NEXT_PUBLIC_WEB3FORMS_ACCESS_KEY`).
+  - **Website ratings (`/api/feedback`, Web3Forms):** Handled by the `/api/feedback` route, which sends rating submissions via Web3Forms. It checks `WEB3FORMS_ACCESS_KEY` first, falls back to `NEXT_PUBLIC_WEB3FORMS_ACCESS_KEY`, and returns HTTP `503` if neither key is configured.
+  - **Uninstall survey (Supabase):** Stores optional post-uninstall survey responses separately in Supabase (configured via the Supabase variables in [landing/.env.example](../landing/.env.example)).
+  - **Support orders (Razorpay):** Handles optional one-time support contributions on the website.
 
 ---
 

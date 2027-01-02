@@ -12,6 +12,8 @@ export default defineConfig({
   resolve: {
     alias: {
       '@/lib/site': path.resolve(__dirname, './landing/lib/site'),
+      '@/lib/rate-limit': path.resolve(__dirname, './landing/lib/rate-limit'),
+      '@supabase/supabase-js': path.resolve(__dirname, './tests/mocks/supabase.ts'),
       '@': path.resolve(__dirname, './'),
       '#imports': path.resolve(__dirname, './tests/mocks/wxt-imports.ts'),
       // Next.js is installed only under landing/, so root tests use a stand-in.

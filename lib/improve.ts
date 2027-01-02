@@ -164,7 +164,11 @@ export function improveLocal(
       if (chain.length >= 3 && s.length < 600 && !s.includes('\n')) {
         s = 'Do the following in order:\n' + chain.map((c, i) => `${i + 1}. ${cap(c.replace(/[.]+$/, ''))}`).join('\n');
       }
-      return s.replace(/(^|[.!?]\s+|\n)([a-z])/g, (_, a, b) => a + b.toUpperCase());
+      s = s.replace(/(^|[.!?]\s+|\n)([a-z])/g, (_, a, b) => a + b.toUpperCase());
+      if (preset === 'concise') {
+        s = s.replace(/\b(in order to|for the purpose of|make sure to|be sure to)\b\s*/gi, '').replace(/[ \t]{2,}/g, ' ');
+      }
+      return s;
     })
     .join('')
     .trim();
@@ -175,8 +179,6 @@ export function improveLocal(
     } else {
       t = `**Task:**\n${t}\n\n**Output Format:**\nProvide a clear, direct response.`;
     }
-  } else if (preset === 'concise') {
-    t = t.replace(/\b(in order to|for the purpose of|make sure to|be sure to)\b\s*/gi, '').replace(/[ \t]{2,}/g, ' ').trim();
   }
 
   if (!/[.!?:`)\]>]$/.test(t) && !t.includes('\n')) t += '.';

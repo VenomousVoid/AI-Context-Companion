@@ -32,6 +32,21 @@ describe('Prompt Improver v2', () => {
     expect(out.toLowerCase()).not.toContain('could you please');
   });
 
+  it('shortens prose while preserving fenced code in Local Concise mode', async () => {
+    const code = [
+      '```python',
+      'def run():',
+      '    if True:',
+      '        print("make sure to save")',
+      '```',
+    ].join('\n');
+    const input = 'Review this Python function and make sure to explain it:\n\n' + code;
+    const result = await improvePrompt(input, localSettings, { preset: 'concise' });
+
+    expect(result.mode).toBe('local');
+    expect(result.text).toBe('Review this Python function and explain it:\n\n' + code);
+  });
+
   it('auto-wraps unformatted code snippets in fenced blocks', () => {
     const raw = 'fix this error:\nconst a = 1;\nreturn a + b;';
     const { text, wrapped } = wrapUnformattedCode(raw);

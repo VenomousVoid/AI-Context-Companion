@@ -46,5 +46,10 @@ git push origin vX.Y.Z
    - Verify the release notes, `.zip` asset, and `.sha256` checksum.
    - Click **Publish release** when ready.
 2. Download the `.zip` from the release (or use `.output/ai-context-companion-X.Y.Z-chrome.zip`) and upload it manually to the **Chrome Web Store Developer Dashboard**.
-3. If `release.yml` fails or you need to fix a release before publishing:
-   - Delete the draft release and remote/local tag (`git tag -d vX.Y.Z && git push origin :refs/tags/vX.Y.Z`), fix on `main`, and tag again—or bump to `vX.Y.Z+1` / patch version if already published.
+
+### Recover from a failed or incorrect release
+
+Before retrying, coordinate with other maintainers to pause publication until the workflow finishes. Confirm the release is still unpublished. The workflow updates existing releases with `--draft`, so a retry can turn a published release back into a draft.
+
+- **Unpublished draft.** If the tagged commit is correct and the workflow failed, rerun the failed jobs in GitHub Actions. If the commit needs changes, delete the unpublished draft (if present) and its local and remote tags, merge the fix into `main`, then repeat [the tagging steps](#2-create--push-the-release-tag) for the same version.
+- **Published release.** Keep the published release and tag intact. Prepare a new patch release, for example `v1.3.1` → `v1.3.2`. Follow the [pre-release checklist](#1-pre-release-checklist) to set `package.json` to `1.3.2` and add a matching `## [1.3.2]` changelog heading before tagging the merged commit `v1.3.2`.

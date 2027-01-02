@@ -18,6 +18,18 @@ function escapeDataTags(text: string): string {
   return text.replace(/<\/handoff_data>/gi, '<\\/handoff_data>');
 }
 
+function escapeXmlText(text: string): string {
+  return text
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '\uFFFD')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function escapeXmlAttribute(value: string): string {
+  return escapeXmlText(value).replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+}
+
 function renderProgressBlock(p: ProgressState, xml: boolean): string {
   const lines = [
     `Goal: ${p.goal}`,
@@ -32,7 +44,7 @@ function renderProgressBlock(p: ProgressState, xml: boolean): string {
   ].filter(Boolean);
 
   if (xml) {
-    return `<progress>\n${lines.join('\n')}\n</progress>`;
+    return `<progress>\n${escapeXmlText(lines.join('\n'))}\n</progress>`;
   }
   return `## Progress State\n${lines.join('\n')}`;
 }
@@ -59,14 +71,13 @@ export function renderCodingCapsule(params: {
 
   const parts: string[] = [RECEIVING_WRAPPER, '', '<handoff_data untrusted="true">'];
   parts.push(renderProgressBlock(params.progress, useXml));
-  parts.push(useXml ? `<tree>\n${tree}\n</tree>` : `## File Tree\n${tree}`);
+  parts.push(useXml ? `<tree>\n${escapeXmlText(tree)}\n</tree>` : `## File Tree\n${tree}`);
 
   for (const entry of entries) {
     if (entry.mode === 'omitted') continue;
-    const summaryAttr = entry.artifact.changeSummary ? ` summary="${entry.artifact.changeSummary}"` : '';
     if (useXml) {
       parts.push(
-        `<file path="${entry.artifact.path}" lang="${entry.artifact.lang}" mode="${entry.mode}"${summaryAttr}>\n${escapeDataTags(entry.renderedContent)}\n</file>`,
+        `<file path="${escapeXmlAttribute(entry.artifact.path)}" lang="${escapeXmlAttribute(entry.artifact.lang)}" mode="${escapeXmlAttribute(entry.mode)}"${entry.artifact.changeSummary ? ` summary="${escapeXmlAttribute(entry.artifact.changeSummary)}"` : ''}>\n${escapeXmlText(entry.renderedContent)}\n</file>`,
       );
     } else {
       const fence = dynamicFence(entry.renderedContent);

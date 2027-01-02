@@ -20,22 +20,80 @@ export function retainHandoffs(history: Handoff[], now: number = Date.now()): Ha
 const SENT = /(?<=[.!?])\s+|\n+/;
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n).trimEnd() + '…' : s);
 
-function sentences(text: string): string[] {
+function parseFencedBlocks(text: string): {
+  blocks: string[];
+  prose: string;
+  unclosedFence: { character: '`' | '~'; length: number } | null;
+} {
+  const ranges: { start: number; end: number }[] = [];
+  let opening: { start: number; character: '`' | '~'; length: number } | null = null;
+  let position = 0;
+
+  while (position < text.length) {
+    const start = position;
+    while (position < text.length && text[position] !== '\r' && text[position] !== '\n') position++;
+    const line = text.slice(start, position);
+    if (text[position] === '\r' && text[position + 1] === '\n') position += 2;
+    else if (position < text.length) position++;
+
+    if (opening) {
+      const closing = line.match(/^ {0,3}(`+|~+)[ \t]*$/);
+      if (closing && closing[1][0] === opening.character && closing[1].length >= opening.length) {
+        ranges.push({ start: opening.start, end: position });
+        opening = null;
+      }
+      continue;
+    }
+
+    const candidate = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    if (!candidate) continue;
+    const character = candidate[1][0] as '`' | '~';
+    if (character === '`' && candidate[2].includes('`')) continue;
+    opening = { start, character, length: candidate[1].length };
+  }
+
+  const unclosedFence = opening ? { character: opening.character, length: opening.length } : null;
+  if (opening) ranges.push({ start: opening.start, end: text.length });
+
+  let prose = '';
+  let cursor = 0;
+  for (const range of ranges) {
+    prose += `${text.slice(cursor, range.start)}\n`;
+    cursor = range.end;
+  }
+  prose += text.slice(cursor);
+
+  return {
+    blocks: ranges.map(({ start, end }) => text.slice(start, end)),
+    prose,
+    unclosedFence,
+  };
+}
+
+function sentencesFromProse(text: string): string[] {
   return text
-    .replace(/```[\s\S]*?```/g, ' ')
     .split(SENT)
     .map((s) => s.trim())
     .filter((s) => s.length > 15);
 }
 
+function sentences(text: string): string[] {
+  return sentencesFromProse(parseFencedBlocks(text).prose);
+}
+
 function codeBlocks(msgs: Message[]): string[] {
   const out: string[] = [];
   for (const m of msgs) {
-    for (const b of m.text.match(/```[\s\S]*?```/g) ?? []) {
-      out.push(b);
-    }
+    out.push(...parseFencedBlocks(m.text).blocks);
   }
   return out;
+}
+
+function closeUnterminatedFence(block: string): string {
+  const { unclosedFence } = parseFencedBlocks(block);
+  if (!unclosedFence) return block;
+  const newline = /(?:\r\n|\n|\r)$/.test(block) ? '' : '\n';
+  return `${block}${newline}${unclosedFence.character.repeat(unclosedFence.length)}`;
 }
 
 function pick(msgs: Message[], re: RegExp, max: number): string[] {
@@ -50,6 +108,105 @@ function pick(msgs: Message[], re: RegExp, max: number): string[] {
 
 const list = (items: string[], empty: string) =>
   items.length ? items.map((i) => `- ${i}`).join('\n') : `- ${empty}`;
+
+const LOCAL_TRANSCRIPT_LIMIT = 40_000;
+const TRANSCRIPT_SEPARATOR = '\n\n---\n\n';
+const TRANSCRIPT_OMISSION_NOTICE = '_[Transcript content omitted to stay within the 40,000-character limit.]_';
+const MESSAGE_TRUNCATION_NOTICE = '\n\n[Newest message shortened to fit the transcript limit.]';
+
+function markdownFenceState(text: string): { char: '`' | '~'; length: number; start: number } | null {
+  let open: { char: '`' | '~'; length: number; start: number } | null = null;
+  let lineStart = 0;
+
+  while (lineStart <= text.length) {
+    const lineEnd = text.indexOf('\n', lineStart);
+    const line = text.slice(lineStart, lineEnd === -1 ? text.length : lineEnd);
+    const fence = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+
+    if (fence) {
+      const marker = fence[1];
+      const char = marker[0] as '`' | '~';
+      if (!open) {
+        if (char !== '`' || !fence[2].includes('`')) {
+          open = { char, length: marker.length, start: lineStart };
+        }
+      } else if (char === open.char && marker.length >= open.length && /^[ \t]*$/.test(fence[2])) {
+        open = null;
+      }
+    }
+
+    if (lineEnd === -1) break;
+    lineStart = lineEnd + 1;
+  }
+
+  return open;
+}
+
+function safePrefix(text: string, maxLength: number, reservedLength = 0): string {
+  let end = Math.min(text.length, maxLength - reservedLength);
+  if (end > 0) {
+    const last = text.charCodeAt(end - 1);
+    if (last >= 0xd800 && last <= 0xdbff) end--;
+  }
+  return text.slice(0, end);
+}
+
+function truncateNewestMessage(message: Message, maxLength: number): string {
+  const label = `**${message.role.toUpperCase()}**:\n`;
+  const contentLimit = maxLength - label.length - MESSAGE_TRUNCATION_NOTICE.length;
+  let content = safePrefix(message.text, contentLimit);
+  let openFence = markdownFenceState(content);
+  let fenceClose = '';
+
+  while (openFence) {
+    const requiredClose = `\n${openFence.char.repeat(openFence.length)}`;
+    content = safePrefix(message.text, contentLimit, requiredClose.length);
+    openFence = markdownFenceState(content);
+    if (!openFence) {
+      fenceClose = '';
+      break;
+    }
+
+    fenceClose = `\n${openFence.char.repeat(openFence.length)}`;
+    if (content.length + fenceClose.length <= contentLimit) break;
+  }
+
+  return `${label}${content}${fenceClose}${MESSAGE_TRUNCATION_NOTICE}`;
+}
+
+function buildLocalTranscript(messages: Message[]): string {
+  if (!messages.length) return '';
+
+  const messageLengths = messages.map((message) => `**${message.role.toUpperCase()}**:\n`.length + message.text.length);
+  const completeLength =
+    messageLengths.reduce((total, length) => total + length, 0) + TRANSCRIPT_SEPARATOR.length * (messages.length - 1);
+
+  if (completeLength <= LOCAL_TRANSCRIPT_LIMIT) {
+    return messages.map((message) => `**${message.role.toUpperCase()}**:\n${message.text}`).join(TRANSCRIPT_SEPARATOR);
+  }
+
+  const noticeSeparator = `${TRANSCRIPT_OMISSION_NOTICE}${TRANSCRIPT_SEPARATOR}`;
+  const availableLength = LOCAL_TRANSCRIPT_LIMIT - noticeSeparator.length;
+  const retained: Message[] = [];
+  let retainedLength = 0;
+
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const separatorLength = retained.length ? TRANSCRIPT_SEPARATOR.length : 0;
+    const nextLength = retainedLength + separatorLength + messageLengths[index];
+    if (nextLength > availableLength) break;
+    retained.push(messages[index]);
+    retainedLength = nextLength;
+  }
+
+  let transcriptMessages: string[];
+  if (!retained.length) {
+    transcriptMessages = [truncateNewestMessage(messages[messages.length - 1], availableLength)];
+  } else {
+    transcriptMessages = retained.reverse().map((message) => `**${message.role.toUpperCase()}**:\n${message.text}`);
+  }
+
+  return `${noticeSeparator}${transcriptMessages.join(TRANSCRIPT_SEPARATOR)}`;
+}
 
 // ---------------- Secret & Credential Sanitizer ----------------
 export function sanitizeSecrets(text: string): { cleanText: string; count: number } {
@@ -105,7 +262,11 @@ export function extractHandoffSections(c: Conversation): HandoffSections {
 
   const tried = bots
     .slice(-6)
-    .map((m) => clip(sentences(m.text)[0] ?? m.text.split('\n')[0], 220))
+    .map((m) => {
+      const prose = parseFencedBlocks(m.text).prose;
+      const firstLine = prose.split('\n').find((line) => line.trim()) ?? '';
+      return clip(sentencesFromProse(prose)[0] ?? firstLine, 220);
+    })
     .filter(Boolean);
 
   const decisions = pick(
@@ -123,10 +284,7 @@ export function extractHandoffSections(c: Conversation): HandoffSections {
   const code = codeBlocks(c.messages.slice(-8)).slice(-3);
   const lastUser = users.at(-1)?.text;
 
-  const transcript = c.messages
-    .map((m) => `**${m.role.toUpperCase()}**:\n${m.text}`)
-    .join('\n\n---\n\n')
-    .slice(-40000);
+  const transcript = buildLocalTranscript(c.messages);
 
   return {
     title: c.title,
@@ -160,7 +318,8 @@ export function renderCapsule(
     parts.push(`## Decisions made & constraints\n${list(sec.decisions, 'No explicit decisions detected.')}`);
   }
   if (opts.includeCode) {
-    parts.push(`## Relevant code\n${sec.code.length ? sec.code.join('\n\n') : '_No code captured._'}`);
+    const code = sec.code.map(closeUnterminatedFence);
+    parts.push(`## Relevant code\n${code.length ? code.join('\n\n') : '_No code captured._'}`);
   }
   if (opts.includeNext) {
     parts.push(`## Next steps\n${list(sec.next, 'Continue from the latest request below.')}`);

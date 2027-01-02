@@ -10,3 +10,4 @@ dist
 .DS_Store
 *.log
 *.tsbuildinfo
+landing/next-env.d.ts

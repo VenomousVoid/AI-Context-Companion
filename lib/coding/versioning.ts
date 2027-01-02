@@ -6,22 +6,30 @@ function computeOneLineSummary(prev: string, next: string): {
 } {
   const prevLines = prev.split('\n');
   const nextLines = next.split('\n');
-  const prevSet = new Set(prevLines);
-  const nextSet = new Set(nextLines);
+  const prevCounts = new Map<string, number>();
+  for (const line of prevLines) {
+    prevCounts.set(line, (prevCounts.get(line) ?? 0) + 1);
+  }
+  const nextCounts = new Map<string, number>();
+  for (const line of nextLines) {
+    nextCounts.set(line, (nextCounts.get(line) ?? 0) + 1);
+  }
 
   let added = 0;
   let removed = 0;
-  const changedIndices: number[] = [];
-
-  nextLines.forEach((line, idx) => {
-    if (!prevSet.has(line) || prevLines[idx] !== line) {
-      if (prevLines[idx] !== line) changedIndices.push(idx);
-      if (!prevSet.has(line)) added++;
-    }
-  });
-  for (const line of prevLines) {
-    if (!nextSet.has(line)) removed++;
+  for (const [line, count] of nextCounts) {
+    const diff = count - (prevCounts.get(line) ?? 0);
+    if (diff > 0) added += diff;
   }
+  for (const [line, count] of prevCounts) {
+    const diff = count - (nextCounts.get(line) ?? 0);
+    if (diff > 0) removed += diff;
+  }
+
+  const changedIndices: number[] = [];
+  nextLines.forEach((line, idx) => {
+    if (prevLines[idx] !== line) changedIndices.push(idx);
+  });
 
   // Merge adjacent changed line indices into compact ranges
   const ranges: Array<{ start: number; end: number }> = [];
@@ -90,6 +98,9 @@ export function versionArtifacts(
 export function renameArtifact(artifacts: CodeArtifact[], id: string, newPath: string): CodeArtifact[] {
   const clean = newPath.trim().replace(/^\.\//, '');
   if (!clean) return artifacts;
+
+  const isTaken = artifacts.some((a)=> a.id !== id && a.path === clean)
+  if (isTaken) return artifacts
   return artifacts.map((a) => (a.id === id ? { ...a, path: clean } : a));
 }
 
